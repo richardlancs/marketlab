@@ -11,7 +11,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import type { MarketData } from "../processing";
-import type { DailyBar, MarketIndex, Stock } from "../types";
+import type { DailyBar, MarketIndex, Quote, Stock } from "../types";
 import { buildMarket, toQuote, type Market } from "./build";
 import { mockProvider } from "./mock";
 import { isTiingoBlocked, marketMode } from "./mode";
@@ -68,9 +68,32 @@ export async function getStocks(): Promise<Stock[]> {
   return (await getMarket()).stocks;
 }
 
-/** A core stock (one of the ten on the dashboard), from the shared snapshot. */
+/**
+ * A core stock (one of the ten on the dashboard), from the shared snapshot.
+ * Cached on its own so a page that shows one stock stores that stock, not
+ * the whole market: a prerendered page keeps a copy of every cache entry it
+ * read (Partial Prerendering's resume data), and the full snapshot, with
+ * every stock's 5 years of bars, is about 3 MB.
+ */
 export async function getStock(symbol: string): Promise<Stock | undefined> {
+  "use cache";
+  cacheTag("market");
   return (await getStocks()).find((s) => s.symbol === symbol);
+}
+
+/** Today's name and price for every core stock, without history: small enough to read on every page (the root layout does). */
+export async function getQuotes(): Promise<Pick<Quote, "symbol" | "name" | "price" | "change" | "changePercent">[]> {
+  "use cache";
+  cacheTag("market");
+  return (await getStocks()).map(({ symbol, name, price, change, changePercent }) => ({ symbol, name, price, change, changePercent }));
+}
+
+/** Where the prices come from and when they're from, without the prices themselves. */
+export async function getMarketInfo(): Promise<Pick<Market, "source" | "asOf" | "notice">> {
+  "use cache";
+  cacheTag("market");
+  const { source, asOf, notice } = await getMarket();
+  return { source, asOf, notice };
 }
 
 /** The listing, null if there's no such stock, or "failed" if the source couldn't be asked. */

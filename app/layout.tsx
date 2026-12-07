@@ -7,7 +7,7 @@ import { TrendRangeProvider } from "@/components/charts/trend-range";
 import { Header } from "@/components/layout/header";
 import { TabBar, TabBarWithPath } from "@/components/layout/tab-bar";
 import { emailEnabled } from "@/lib/email";
-import { getMarket } from "@/lib/market";
+import { getMarketInfo, getQuotes } from "@/lib/market";
 import { CATALOG } from "@/lib/market/catalog";
 import { marketMode } from "@/lib/market/mode";
 import { ConsentBanner, ConsentedAnalytics } from "@/components/privacy/consent";
@@ -56,15 +56,10 @@ const themeScript = `(function(){try{var d=document.documentElement,t=localStora
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Today's prices for every stock, for the account features (watchlist,
-  // portfolio, trading). Names and prices only, no history, so it stays small.
-  const market = await getMarket();
-  const quotes = market.stocks.map(({ symbol, name, price, change, changePercent }) => ({
-    symbol,
-    name,
-    price,
-    change,
-    changePercent,
-  }));
+  // portfolio, trading). Names and prices only, no history, so it stays
+  // small: read through their own small cache entries, not getMarket(),
+  // because every prerendered page keeps a copy of each entry it reads.
+  const [quotes, market] = await Promise.all([getQuotes(), getMarketInfo()]);
 
   return (
     // suppressHydrationWarning: the script above may change data-theme before
