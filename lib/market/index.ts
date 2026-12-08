@@ -2,10 +2,12 @@
  * The market data the app reads: every stock and index with ~5 years of
  * daily history. Server code only.
  *
- * getMarket() is cached ('use cache') for about an hour: the first request
- * after that builds a fresh snapshot in the background while visitors keep
- * getting the cached one. Pages that use it are still pre-rendered at build
- * time and refresh themselves from then on. The current time is read inside
+ * getMarket() is cached ('use cache') for a day with the mock market, an hour
+ * with real prices (priceCacheLife in ./mode.ts), and the daily cron job
+ * revalidates it after the close: the first request after that builds a fresh
+ * snapshot in the background while visitors keep getting the cached one.
+ * Pages that use it are still pre-rendered at build time and refresh
+ * themselves from then on. The current time is read inside
  * the cache, so "today" for the moving mock market advances with each refresh.
  */
 import "server-only";
@@ -15,6 +17,7 @@ import type { DailyBar, MarketIndex, Quote, Stock } from "../types";
 import { buildMarket, toQuote, type Market } from "./build";
 import { mockProvider } from "./mock";
 import { isTiingoBlocked, marketMode } from "./mode";
+import { cachePriceLife } from "./price-cache-life";
 import type { Listing, MarketDataProvider } from "./provider";
 import { isSymbolFormat, normalizeSymbol } from "./symbols";
 import { parseFilings, parseTickerMap, type Filing } from "./filings";
@@ -52,7 +55,7 @@ export async function getMarket(): Promise<Market> {
   const provider = selectProvider();
   try {
     const market = await buildMarket(provider, now);
-    cacheLife("hours");
+    cachePriceLife();
     return market;
   } catch (error) {
     // The real source failed (bad key, request limit, network). Show the mock
@@ -69,6 +72,18 @@ export async function getStocks(): Promise<Stock[]> {
 }
 
 /**
+ * The life of a cache entry read from the snapshot. It has to be set: without
+ * one, 'use cache' falls back to the default profile, which revalidates every
+ * 15 minutes, and since the root layout reads these entries, every page on the
+ * site would be rebuilt (an ISR write) that often. The mock fallback stays
+ * short-lived, as getMarket's does.
+ */
+function cacheLikeSnapshot(market: Market): void {
+  if (market.notice) cacheLife("minutes");
+  else cachePriceLife();
+}
+
+/**
  * A core stock (one of the ten on the dashboard), from the shared snapshot.
  * Cached on its own so a page that shows one stock stores that stock, not
  * the whole market: a prerendered page keeps a copy of every cache entry it
@@ -78,21 +93,27 @@ export async function getStocks(): Promise<Stock[]> {
 export async function getStock(symbol: string): Promise<Stock | undefined> {
   "use cache";
   cacheTag("market");
-  return (await getStocks()).find((s) => s.symbol === symbol);
+  const market = await getMarket();
+  cacheLikeSnapshot(market);
+  return market.stocks.find((s) => s.symbol === symbol);
 }
 
 /** Today's name and price for every core stock, without history: small enough to read on every page (the root layout does). */
 export async function getQuotes(): Promise<Pick<Quote, "symbol" | "name" | "price" | "change" | "changePercent">[]> {
   "use cache";
   cacheTag("market");
-  return (await getStocks()).map(({ symbol, name, price, change, changePercent }) => ({ symbol, name, price, change, changePercent }));
+  const market = await getMarket();
+  cacheLikeSnapshot(market);
+  return market.stocks.map(({ symbol, name, price, change, changePercent }) => ({ symbol, name, price, change, changePercent }));
 }
 
 /** Where the prices come from and when they're from, without the prices themselves. */
 export async function getMarketInfo(): Promise<Pick<Market, "source" | "asOf" | "notice">> {
   "use cache";
   cacheTag("market");
-  const { source, asOf, notice } = await getMarket();
+  const market = await getMarket();
+  cacheLikeSnapshot(market);
+  const { source, asOf, notice } = market;
   return { source, asOf, notice };
 }
 
@@ -137,7 +158,7 @@ async function cachedExtraStock(listing: Listing): Promise<Stock | null> {
   cacheTag(`stock:${listing.symbol}`);
   try {
     const series = await selectProvider().getSeries(listing.symbol, Date.now());
-    cacheLife("hours");
+    cachePriceLife();
     return { ...toQuote(listing.symbol, listing.name, series.bars, series.actions, series.intraday), sector: listing.sector, marketCap: series.marketCap, peRatio: series.peRatio };
   } catch (error) {
     // Unlike the core market, there's no mock fallback here: made-up prices
@@ -205,7 +226,7 @@ async function cachedBars(symbol: string): Promise<StoreSeries | null> {
   const index = INDICES.find((i) => i.symbol === symbol);
   try {
     const series = await provider.getSeries(index ? provider.indexSymbol(index) : symbol, Date.now());
-    cacheLife("hours");
+    cachePriceLife();
     return { bars: series.bars, marketCap: series.marketCap, peRatio: series.peRatio, dividendYield: series.dividendYield ?? null };
   } catch (error) {
     // Never stored from a fallback: the store keeps each source's own prices.

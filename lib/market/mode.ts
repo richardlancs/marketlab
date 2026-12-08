@@ -18,3 +18,13 @@ export function marketMode(env: Record<string, string | undefined> = process.env
 /** True when a key is set but ignored by the public-deployment guard above, so it can be logged. */
 export const isTiingoBlocked = (env: Record<string, string | undefined> = process.env) =>
   Boolean(env.TIINGO_API_KEY && env.MARKET_DATA_SOURCE !== "mock" && env.VERCEL_ENV && env.MARKET_DATA_PRIVATE !== "1");
+
+/**
+ * How long a price-derived cache entry lasts. The mock market only moves when
+ * a trading day closes (4 PM New York), and the daily cron job revalidates the
+ * "market" tag right after, so a day is enough and every page built from it
+ * is regenerated once a day instead of every hour (each regeneration is an ISR
+ * write on Vercel). Real prices can move during the day, so they keep an hour.
+ */
+export const priceCacheLife = (env: Record<string, string | undefined> = process.env): "days" | "hours" =>
+  marketMode(env) === "mock" ? "days" : "hours";

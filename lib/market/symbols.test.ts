@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createBudget } from "./budget";
 import { CATALOG, catalogEntry } from "./catalog";
-import { isTiingoBlocked, marketMode } from "./mode";
+import { isTiingoBlocked, marketMode, priceCacheLife } from "./mode";
 import { isSymbolFormat, normalizeSymbol, parseSymbolQuery } from "./symbols";
 import { STOCKS } from "./universe";
 
@@ -91,5 +91,11 @@ describe("market mode", () => {
     expect(isTiingoBlocked({ TIINGO_API_KEY: "k", VERCEL_ENV: "production" })).toBe(true);
     expect(marketMode({ TIINGO_API_KEY: "k", VERCEL_ENV: "production", MARKET_DATA_PRIVATE: "1" })).toBe("tiingo");
     expect(isTiingoBlocked({ VERCEL_ENV: "production" })).toBe(false);
+  });
+
+  it("keeps the mock market's prices a day (they only move at the close) and real ones an hour", () => {
+    expect(priceCacheLife({})).toBe("days");
+    expect(priceCacheLife({ TIINGO_API_KEY: "k", VERCEL_ENV: "production" })).toBe("days");
+    expect(priceCacheLife({ TIINGO_API_KEY: "k" })).toBe("hours");
   });
 });

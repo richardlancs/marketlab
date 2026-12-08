@@ -7,6 +7,7 @@ import { refreshAnalytics } from "@/lib/analytics/server";
 import { refreshFundamentals } from "@/lib/fundamentals";
 import { accounts, backtests, guests, jobs, learning, personalData } from "@/lib/db";
 import { getMarket, getProcessingData } from "@/lib/market";
+import { CATALOG } from "@/lib/market/catalog";
 import { runDaily } from "@/lib/maintenance";
 import { symbolsToProcess } from "@/lib/processing";
 import { pruneRateLimits } from "@/lib/rate-limit";
@@ -57,7 +58,15 @@ export async function GET(request: Request) {
         return summary;
       },
       refreshFundamentals: (deadline) => refreshFundamentals(deadline),
-      refreshAnalytics: (deadline) => refreshAnalytics(deadline),
+      async refreshAnalytics(deadline) {
+        const summary = await refreshAnalytics(deadline);
+        // The "market" tag was revalidated before tonight's calculations ran, and
+        // these entries now last a day: drop any read in between so the new
+        // factors and screener rows show by tomorrow, not the day after.
+        revalidateTag("screener", { expire: 0 });
+        for (const { symbol } of CATALOG) revalidateTag(`factors:${symbol}`, { expire: 0 });
+        return summary;
+      },
     });
   } catch (error) {
     // Recorded, so /api/health (and the uptime check that reads it) reports the failure.
