@@ -20,6 +20,7 @@ import { prices } from "../db";
 import { getBarsForStore, priceSource } from "../market";
 import { CATALOG } from "../market/catalog";
 import { INDICES } from "../market/universe";
+import { cachePriceLife } from "../market/price-cache-life";
 import { parseScreenResult, summarizeScreen, type ScreenConfig, type ScreenResult, type ScreenSettings } from "./history";
 import { parseFactorExposures, type FactorExposures } from "./factors";
 import { ANALYTICS_VERSION, parseStockProfile, type StockProfile } from "./profile";
@@ -139,7 +140,7 @@ export type FactorStatus = { status: "ok"; exposures: FactorExposures } | { stat
 /**
  * A stock's factor exposures, as of the last nightly calculation; if there
  * aren't any yet, they're calculated now (all stocks at once: a few seconds).
- * Cached for an hour; a failure only for a minute.
+ * Cached for a day with the mock market, an hour with real prices (priceCacheLife); a failure only for a minute.
  */
 export async function getStockFactors(symbol: string): Promise<FactorStatus> {
   "use cache";
@@ -154,7 +155,7 @@ export async function getStockFactors(symbol: string): Promise<FactorStatus> {
       cacheLife("minutes");
       return { status: "unavailable", reason: pythonConfigured() ? "There isn't enough price history for this stock's factor exposures yet." : "The analytics service isn't running." };
     }
-    cacheLife("hours");
+    cachePriceLife();
     return { status: "ok", exposures: stored.result };
   } catch (error) {
     console.error(`[analytics] Factors for ${symbol} failed:`, error instanceof Error ? error.message : error);
@@ -171,7 +172,7 @@ export type ProfileStatus = { status: "ok"; profile: StockProfile; computedAt: n
 
 /**
  * A stock's profile as of the latest close, calculating it if needed.
- * Cached for an hour; a failure only for a minute, so it's retried soon.
+ * Cached for a day with the mock market, an hour with real prices (priceCacheLife); a failure only for a minute, so it's retried soon.
  */
 export async function getStockProfile(symbol: string): Promise<ProfileStatus> {
   "use cache";
@@ -192,7 +193,7 @@ export async function getStockProfile(symbol: string): Promise<ProfileStatus> {
       cacheLife("minutes");
       return { status: "unavailable", reason: "There isn't enough price history for this stock yet." };
     }
-    cacheLife("hours");
+    cachePriceLife();
     return { status: "ok", profile: stored.result, computedAt: stored.computedAt };
   } catch (error) {
     console.error(`[analytics] Profile for ${symbol} failed:`, error instanceof Error ? error.message : error);
@@ -206,7 +207,7 @@ export type ScreenerData = { status: "ok"; rows: ScreenerRow[]; asOf: number } |
 /**
  * Every catalog stock's screener row. If profiles are missing or behind the
  * latest close (the daily job hasn't run yet), they're brought up to date
- * first, within about 20 seconds. Cached for an hour.
+ * first, within about 20 seconds. Cached like the prices (priceCacheLife).
  */
 export async function getScreenerData(): Promise<ScreenerData> {
   "use cache";
@@ -236,7 +237,7 @@ export async function getScreenerData(): Promise<ScreenerData> {
       return { status: "unavailable", reason: pythonConfigured() ? "The screener's numbers aren't ready yet. Try again in a minute." : "The analytics service isn't running." };
     }
     if (rows.length < CATALOG.length) cacheLife("minutes");
-    else cacheLife("hours");
+    else cachePriceLife();
     return { status: "ok", rows, asOf: typeof data.asOf === "number" ? data.asOf : Math.max(...[...profiles.values()].map((p) => p.asOf)) };
   } catch (error) {
     console.error("[analytics] Screener failed:", error instanceof Error ? error.message : error);

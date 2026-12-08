@@ -24,11 +24,11 @@ afterEach(() => {
 });
 
 describe("getMarket", () => {
-  it("uses the mock market when no API key is set, cached for hours", async () => {
+  it("uses the mock market when no API key is set, cached for a day (it only moves at the close)", async () => {
     vi.stubEnv("TIINGO_API_KEY", "");
     const market = await getMarket();
     expect(market).toMatchObject({ source: "mock", notice: null });
-    expect(cacheLife).toHaveBeenCalledWith("hours");
+    expect(cacheLife).toHaveBeenCalledWith("days");
   });
 
   it("can be forced to the mock market even with a key", async () => {

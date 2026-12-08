@@ -4,16 +4,17 @@
  * the day's prices.
  */
 import "server-only";
-import { cacheLife, cacheTag } from "next/cache";
+import { cacheTag } from "next/cache";
 import { syncPrices } from "../analytics/server";
 import { post, pythonConfigured, PythonEngineError } from "../backtest/python-client";
 import type { Account } from "../trading";
 import { priceSource } from "../market";
+import { cachePriceLife } from "../market/price-cache-life";
 import { parseChain, type OptionChain } from "./types";
 
 export type ChainResult = { ok: true; chain: OptionChain } | { ok: false; message: string };
 
-/** A stock's simulated chain, priced from its stored prices. Cached for an hour; a failure isn't cached. */
+/** A stock's simulated chain, priced from its stored prices. Cached for a day with the mock market, an hour with real prices (priceCacheLife); a failure isn't cached. */
 export async function getChain(symbol: string): Promise<ChainResult> {
   try {
     return { ok: true, chain: await cachedChain(symbol, priceSource()) };
@@ -25,7 +26,7 @@ export async function getChain(symbol: string): Promise<ChainResult> {
 async function cachedChain(symbol: string, source: string): Promise<OptionChain> {
   "use cache";
   cacheTag("market", `options:${symbol}`);
-  cacheLife("hours");
+  cachePriceLife();
   await syncPrices([symbol]);
   const data = await post("/v1/options/chain", { source, symbol }, "Option chain");
   const chain = parseChain(data.chain);
